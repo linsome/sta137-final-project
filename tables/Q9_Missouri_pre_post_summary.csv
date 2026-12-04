@@ -1,0 +1,3 @@
+"period","start","end","months","mean_estimated_sales","difference_vs_pre"
+"36 months before event month","2004-09","2007-08",36,18393.8916666667,NA
+"36 months after event month","2007-09","2010-08",36,27975.3388888889,9581.44722222222

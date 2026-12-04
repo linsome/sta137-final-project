@@ -1,0 +1,131 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.72in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{microtype}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue,citecolor=blue}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt plus 1pt minus 1pt}
+\setlength{\textfloatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{1.12}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{\small STA 137 Final Project \quad | \quad Fall 2026 \quad | \quad \thepage}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries Trends, Seasonality, and ARMA Models in Estimated Gun Sales}\par
+\vspace{3pt}
+{\small STA 137: Applied Time Series Analysis \textbullet{} Fall 2026}
+\vspace{5pt}\par
+{\small Peng-Ying Chen \textbar{} 925613909 \quad Zhongrui Tian \textbar{} 925624778 \quad Jian Lin \textbar{} 925599670}
+\end{center}
+\vspace{-2pt}
+
+\section*{1. Data and measurement}
+The course file contains 768 rows and six variables, with no missing values. Each row records one geographic series for one month from January 2000 through December 2015. The national ``Totals'' series already aggregates the listed states, so it is treated as the national series rather than as another state. Estimated monthly sales are defined as $1.1(\text{handgun}+\text{longgun})+2(\text{multiple\_corrected})$. These FBI National Instant Criminal Background Check System (NICS) counts are a proxy for sales, not a direct count of completed firearm transactions; the multipliers are assumptions.
+
+\section*{2. Initial time-series plot}
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth,height=0.255\textheight,keepaspectratio]{figures/Figure_01_National_Sales.png}
+\caption{Estimated U.S. monthly firearm sales, 2000--2015.}
+\end{figure}
+Estimated sales decline in the early 2000s and rise afterward, with recurring year-end peaks and lower summer values. December 2012 (2.39 million), December 2015 (2.35 million), and January 2013 (1.90 million) are prominent observations. Both the changing level and seasonal pattern argue against fitting a stationary ARMA model directly to the raw series.
+
+\section*{3. Seasonality}
+Monthly means are calculated from the 15 training years, 2000--2014. December has the largest mean (1,250,268 estimated firearms), followed by November (1,012,161). June (589,620) and July (590,387) have the smallest means. The recurring December increase is seasonal; the exceptional December 2012 value is a single observation within that pattern.
+\begin{figure}[H]\centering
+\includegraphics[width=0.90\linewidth,height=0.205\textheight,keepaspectratio]{figures/Figure_02_Monthly_Seasonality.png}
+\caption{Mean estimated sales by calendar month, using 2000--2014.}
+\end{figure}
+
+\clearpage
+\section*{4. Removing trend and seasonality}
+Using 2000--2014 only, we fit $Y_t=\beta_0+\beta_1t+\sum_{m=2}^{12}\gamma_m I(\text{month}=m)+R_t$, with January as the reference month. The fitted time coefficient is 3,668.15 estimated firearms per month, holding calendar month fixed. December is estimated to be 436,979.94 firearms above January after adjusting for the trend.
+\begin{figure}[H]\centering
+\includegraphics[width=0.90\linewidth,height=0.255\textheight,keepaspectratio]{figures/Figure_03_Trend_Residuals.png}
+\caption{Residuals after removing the fitted linear trend and month effects.}
+\end{figure}
+The regular seasonal pattern is less visible in the residuals, but long runs above or below zero and the 2012--2013 spikes remain.
+
+\section*{5. Stationarity and correlation}
+Weak stationarity requires a constant mean and finite constant variance, with autocovariance depending only on lag. The regression residual ACF is 0.846 at lag 1, 0.288 at lag 12, and 0.052 at lag 24. Approximate pointwise 95\% bounds are $\pm1.96/\sqrt{180}=\pm0.146$. The lag-12 ACF remains beyond these bounds. The PACF is largest at lag 1 and negative at lag 2, indicating serial structure remains after trend and month effects.
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth,height=0.285\textheight,keepaspectratio]{figures/Figure_04_Residual_ACF_PACF.png}
+\caption{ACF and PACF of the regression residuals through lag 24. Dashed bounds are approximate pointwise 95\% limits.}
+\end{figure}
+
+\clearpage
+\section*{6. ARMA model fitting}
+The gradual ACF decay and the first two PACF lags motivate an AR(2) candidate. We compare AR(2) with MA(1) and ARMA(1,1), fitted to the same 180 training residuals. The equations below are centered on each model's fitted residual mean $\mu$:
+\begin{align*}
+\text{AR(2):}\quad R_t-\mu&=1.0439(R_{t-1}-\mu)-0.2300(R_{t-2}-\mu)+e_t, &\mu&=4{,}885,\\
+\text{MA(1):}\quad R_t-\mu&=e_t+0.7509e_{t-1}, &\mu&=756,\\
+\text{ARMA(1,1):}\quad R_t-\mu&=0.7668(R_{t-1}-\mu)+e_t+0.3085e_{t-1}, &\mu&=5{,}234.
+\end{align*}
+\begin{table}[H]\centering\small
+\caption{Candidate model fit statistics. Innovation variance is measured in squared estimated firearms.}
+\begin{tabular}{lrrr}\toprule
+Model & AR/MA coefficients & Innovation variance & AIC\\\midrule
+AR(2) & $1.0439,-0.2300$ & $6.165\times10^9$ & 4577.77\\
+MA(1) & $0.7509$ & $1.034\times10^{10}$ & 4668.23\\
+ARMA(1,1) & $0.7668,0.3085$ & $6.111\times10^9$ & 4576.23\\\bottomrule
+\end{tabular}
+\end{table}
+
+\section*{7. Model diagnostics}
+The Ljung--Box null states that residual autocorrelations through lag 24 are jointly zero. Degrees of freedom are $24-(p+q)$. For AR(2), $Q=23.20$, $df=22$, and $p=0.391$; for MA(1), $Q=219.19$, $df=23$, and $p<0.001$; for ARMA(1,1), $Q=23.00$, $df=22$, and $p=0.402$. ARMA(1,1) has the smallest AIC among these candidates, and its Ljung--Box test does not reject at the 5\% level. We use it for forecasting, while noting that isolated large residuals remain and their causes are not identified by this test.
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth,height=0.275\textheight,keepaspectratio]{figures/Figure_05_ARMA_Diagnostics.png}
+\caption{ARMA(1,1) residual series and residual ACF.}
+\end{figure}
+
+\clearpage
+\section*{8. Out-of-sample forecasts}
+For each month in 2015, the forecast combines the trend and calendar-month prediction from the training regression with the ARMA(1,1) forecast of its residual component. Model fitting uses 2000--2014 only. As a benchmark, we repeat each observed value from the same month in 2014.
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth,height=0.245\textheight,keepaspectratio]{figures/Figure_06_2015_Forecast.png}
+\caption{Observed and forecast estimated sales in 2015.}
+\end{figure}
+\begin{table}[H]\centering\small
+\caption{Forecast accuracy for the 12 months of 2015.}\begin{tabular}{lrr}\toprule
+Method & MAE & RMSE\\\midrule
+Trend + month + ARMA(1,1) & 134,478 & 230,478\\
+Same month in 2014 & 108,228 & 199,316\\\bottomrule
+\end{tabular}\end{table}
+The same-month 2014 benchmark performs better on both measures. Both approaches miss the exceptional December increase, so the single test year is strongly affected by that observation.
+
+\section*{9. Missouri and the 2007 policy event}
+Missouri's handgun permit-to-purchase requirement was repealed effective August 28, 2007. The 36-month mean estimated sales before the event month (September 2004--August 2007) is 18,394 per month; the following 36-month mean (September 2007--August 2010) is 27,975. The descriptive difference is 9,581 estimated firearms per month.
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\linewidth,height=0.235\textheight,keepaspectratio]{figures/Figure_07_Missouri_Event.png}
+\caption{Missouri monthly estimates around the permit-to-purchase repeal.}
+\end{figure}
+This before-and-after comparison has no control group and does not adjust for national demand, seasonality, or concurrent changes. It describes a temporal pattern and cannot establish that the repeal caused the difference.
+
+\clearpage
+\section*{10. Conclusions}
+The analysis estimates monthly U.S. firearm sales from NICS check categories and separates the series into a linear trend, calendar-month effects, and serial dependence. Estimated sales generally rise over the sample and show a clear annual seasonal pattern: December is highest on average, while June and July are lowest. The fitted trend is about 3,668 estimated firearms per month. After removing trend and month effects, residual dependence remains, including ACF values of 0.846 at lag 1 and 0.288 at lag 12. Of the three candidates, ARMA(1,1) has the lowest AIC (4576.23); its lag-24 Ljung--Box test does not reject the joint no-autocorrelation null at 5\% ($p=0.402$), although isolated shocks remain.
+
+For 2015, the regression-plus-ARMA forecast has MAE 134,478 and RMSE 230,478; the same-month 2014 benchmark performs better, with MAE 108,228 and RMSE 199,316. Neither predicts the exceptional December increase. Missouri's three-year post-repeal average is about 9,581 estimates per month higher than its pre-repeal average, but the comparison is descriptive and cannot identify a policy effect. The estimates are based on NICS checks and assumed multipliers, and the forecast evaluation covers only one year with an unusually large year-end spike.
+
+\section*{References}
+\small
+Aisch, Gregor, and Josh Keller. 2016. ``What Happens After Calls for New Gun Restrictions? Sales Go Up.'' \textit{The New York Times}, June 13. \url{https://www.nytimes.com/interactive/2015/12/10/us/gun-sales-terrorism-obama-restrictions.html}
+
+Webster, Daniel W., Cassandra Kercher Crifasi, and Jon S. Vernick. 2014. ``Effects of the Repeal of Missouri's Handgun Purchaser Licensing Law on Homicides.'' \textit{Journal of Urban Health} 91(2): 293--302. \url{https://pmc.ncbi.nlm.nih.gov/articles/PMC3978146/}
+
+Course project data. \textit{STAT137 Gun Sales 2000--2015}. Supplied with the STA 137 project instructions. All analyses and figures were produced with the accompanying R Markdown source.
+
+\end{document}

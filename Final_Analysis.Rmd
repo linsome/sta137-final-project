@@ -1,0 +1,204 @@
+---
+title: "STA 137 Final Project - Reproducible Analysis"
+subtitle: "Estimated U.S. Firearm Sales, 2000-2015"
+author: "Peng-Ying Chen (925613909); Zhongrui Tian (925624778); Jian Lin (925599670)"
+date: "Fall 2026"
+output:
+  pdf_document:
+    keep_tex: true
+    number_sections: true
+geometry: margin=0.8in
+---
+
+This R Markdown file contains the reproducible analysis for Questions 1-9. It reads the course CSV from the adjacent `Instruction` folder and writes figures and summary tables into `figures/` and `tables/`. Run it from this file's folder. The accompanying submission report contains the written answers and selected results.
+
+```{r analysis, echo=TRUE, message=FALSE, warning=FALSE}
+# STA 137 Final Project: complete reproducible analysis for Questions 1-10.
+# Run this file from the Final Submission folder. It uses only base R.
+
+find_project_file <- function(name) {
+  candidates <- c(
+    file.path(getwd(), name),
+    file.path(getwd(), "..", "Instruction", name),
+    file.path(getwd(), "Instruction", name),
+    file.path(getwd(), "..", "..", "Instruction", name)
+  )
+  found <- candidates[file.exists(candidates)]
+  if (!length(found)) stop("Could not find ", name, ". Run from the Final Submission folder.")
+  normalizePath(found[[1]], winslash = "/", mustWork = TRUE)
+}
+
+dir.create("figures", showWarnings = FALSE)
+dir.create("tables", showWarnings = FALSE)
+
+# Q1: load and prepare the supplied monthly state-series data.
+alldata <- read.csv(find_project_file("STAT137_Gun_Sales_2000_2015.csv"))
+cat("Data dimensions:", nrow(alldata), "rows x", ncol(alldata), "columns\n")
+cat("Missing values:", sum(is.na(alldata)), "\n")
+
+national <- subset(alldata, state == "Totals")
+national <- national[order(national$year, national$month.num), ]
+national$y <- with(national, 1.1 * (handgun + longgun) + 2 * multiple_corrected)
+national$date <- as.Date(sprintf("%04d-%02d-01", national$year, national$month.num))
+national$t <- seq_len(nrow(national))
+national$month <- factor(national$month.num, levels = 1:12)
+train <- subset(national, year < 2015)
+test <- subset(national, year == 2015)
+
+# Q2: complete national time-series plot and unusual high months.
+png("figures/Figure_01_National_Sales.png", width = 1400, height = 620, res = 140, type = "cairo")
+plot(national$date, national$y / 1e6, type = "l", lwd = 1.7, col = "#263746",
+     main = "Estimated U.S. firearm sales, 2000-2015",
+     xlab = "Year", ylab = "Estimated firearms sold (millions)")
+dev.off()
+top_months <- head(national[order(-national$y), c("date", "y")], 5)
+write.csv(top_months, "tables/Q2_high_months.csv", row.names = FALSE)
+
+# Q3: calendar-month means, using the 2000-2014 training period only.
+monthly_means <- data.frame(
+  month = month.name,
+  mean_estimated_sales = as.numeric(tapply(train$y, train$month, mean))
+)
+write.csv(monthly_means, "tables/Q3_monthly_means.csv", row.names = FALSE)
+png("figures/Figure_02_Monthly_Seasonality.png", width = 1400, height = 600, res = 140, type = "cairo")
+barplot(monthly_means$mean_estimated_sales / 1e6, names.arg = month.abb,
+        col = "#577A8A", border = NA,
+        main = "Mean estimated sales by calendar month, 2000-2014",
+        xlab = "Calendar month", ylab = "Mean estimated firearms sold (millions)")
+dev.off()
+
+# Q4: linear time trend and fixed calendar-month effects.
+trend_fit <- lm(y ~ t + month, data = train,
+                contrasts = list(month = "contr.treatment"))
+r_train <- residuals(trend_fit)
+png("figures/Figure_03_Trend_Residuals.png", width = 1400, height = 620, res = 140, type = "cairo")
+plot(train$date, r_train / 1e6, type = "l", lwd = 1.4, col = "#263746",
+     main = "Residuals after trend and month effects, 2000-2014",
+     xlab = "Year", ylab = "Residual (millions of firearms)")
+abline(h = 0, col = "gray45", lty = 2)
+dev.off()
+
+# Q5: residual ACF and PACF.
+png("figures/Figure_04_Residual_ACF_PACF.png", width = 1400, height = 650, res = 140, type = "cairo")
+par(mfrow = c(1, 2))
+acf(r_train, lag.max = 24, main = "ACF of regression residuals")
+pacf(r_train, lag.max = 24, main = "PACF of regression residuals")
+dev.off()
+
+# Q6-Q7: three low-order candidates, all fit to the same training residuals.
+models <- list(
+  AR2 = arima(r_train, order = c(2, 0, 0)),
+  MA1 = arima(r_train, order = c(0, 0, 1)),
+  ARMA11 = arima(r_train, order = c(1, 0, 1))
+)
+orders <- list(AR2 = c(2, 0), MA1 = c(0, 1), ARMA11 = c(1, 1))
+model_table <- do.call(rbind, lapply(names(models), function(nm) {
+  model <- models[[nm]]
+  order <- orders[[nm]]
+  lb <- Box.test(residuals(model), lag = 24, type = "Ljung-Box", fitdf = sum(order))
+  data.frame(
+    model = nm,
+    coefficients = paste(names(model$coef), sprintf("%.6f", model$coef),
+                         sep = "=", collapse = "; "),
+    innovation_variance = model$sigma2,
+    AIC = model$aic,
+    Ljung_Box_Q24 = unname(lb$statistic),
+    df = unname(lb$parameter),
+    p_value = lb$p.value,
+    row.names = NULL
+  )
+}))
+write.csv(model_table, "tables/Q6_Q7_model_comparison.csv", row.names = FALSE)
+
+selected_model <- models$ARMA11
+arma_residuals <- residuals(selected_model)
+png("figures/Figure_05_ARMA_Diagnostics.png", width = 1400, height = 650, res = 140, type = "cairo")
+par(mfrow = c(1, 2))
+plot(train$date, arma_residuals / 1e6, type = "l", lwd = 1.2, col = "#263746",
+     main = "ARMA(1,1) residuals", xlab = "Year", ylab = "Residual (millions)")
+abline(h = 0, col = "gray45", lty = 2)
+acf(arma_residuals, lag.max = 24, main = "ACF after ARMA(1,1)")
+dev.off()
+
+# Q8: 2015 forecasts use only the 2000-2014 regression and ARMA fits.
+trend_forecast <- as.numeric(predict(trend_fit, newdata = test))
+residual_forecast <- as.numeric(predict(selected_model, n.ahead = nrow(test))$pred)
+model_forecast <- trend_forecast + residual_forecast
+same_month_2014 <- train$y[train$year == 2014]
+actual <- test$y
+mae <- function(actual, forecast) mean(abs(actual - forecast))
+rmse <- function(actual, forecast) sqrt(mean((actual - forecast)^2))
+forecast_metrics <- data.frame(
+  method = c("Regression + ARMA(1,1)", "Same month in 2014"),
+  MAE = c(mae(actual, model_forecast), mae(actual, same_month_2014)),
+  RMSE = c(rmse(actual, model_forecast), rmse(actual, same_month_2014))
+)
+forecast_table <- data.frame(
+  month = month.name,
+  actual = actual,
+  regression_component = trend_forecast,
+  ARMA_residual_component = residual_forecast,
+  regression_plus_ARMA = model_forecast,
+  same_month_2014 = same_month_2014
+)
+write.csv(forecast_metrics, "tables/Q8_forecast_metrics.csv", row.names = FALSE)
+write.csv(forecast_table, "tables/Q8_2015_forecasts.csv", row.names = FALSE)
+png("figures/Figure_06_2015_Forecast.png", width = 1400, height = 650, res = 140, type = "cairo")
+plot(test$date, actual / 1e6, type = "o", pch = 16, lwd = 2,
+     ylim = range(c(actual, model_forecast, same_month_2014)) / 1e6,
+     main = "Actual and forecast estimated sales, 2015",
+     xlab = "Month", ylab = "Estimated firearms sold (millions)")
+lines(test$date, model_forecast / 1e6, type = "o", pch = 17, lwd = 2, col = "#0072B2")
+lines(test$date, same_month_2014 / 1e6, type = "o", pch = 15, lwd = 2, col = "#D55E00")
+legend("topleft", c("Actual", "Regression + ARMA(1,1)", "Same month in 2014"),
+       col = c("black", "#0072B2", "#D55E00"), pch = c(16, 17, 15), lty = 1,
+       bty = "n", cex = 0.9)
+dev.off()
+
+# Q9: Missouri monthly estimates around the 2007 permit-to-purchase repeal.
+missouri <- subset(alldata, state == "Missouri")
+missouri <- missouri[order(missouri$year, missouri$month.num), ]
+missouri$estimated_sales <- with(
+  missouri, 1.1 * (handgun + longgun) + 2 * multiple_corrected
+)
+missouri$date <- as.Date(sprintf("%04d-%02d-01", missouri$year, missouri$month.num))
+event_date <- as.Date("2007-08-28")
+event_window <- subset(missouri, date >= as.Date("2005-01-01") & date <= as.Date("2010-12-01"))
+pre_event <- subset(missouri, date >= as.Date("2004-09-01") & date <= as.Date("2007-08-01"))
+post_event <- subset(missouri, date >= as.Date("2007-09-01") & date <= as.Date("2010-08-01"))
+missouri_summary <- data.frame(
+  period = c("36 months before event month", "36 months after event month"),
+  start = c("2004-09", "2007-09"),
+  end = c("2007-08", "2010-08"),
+  months = c(nrow(pre_event), nrow(post_event)),
+  mean_estimated_sales = c(mean(pre_event$estimated_sales), mean(post_event$estimated_sales))
+)
+missouri_summary$difference_vs_pre <- c(NA, diff(missouri_summary$mean_estimated_sales))
+write.csv(missouri_summary, "tables/Q9_Missouri_pre_post_summary.csv", row.names = FALSE)
+png("figures/Figure_07_Missouri_Event.png", width = 1400, height = 650, res = 140, type = "cairo")
+plot(event_window$date, event_window$estimated_sales, type = "o", pch = 16, cex = 0.65,
+     col = "#263746", lwd = 1.2,
+     main = "Missouri estimated monthly firearm sales, 2005-2010",
+     xlab = "Month", ylab = "Estimated firearms sold")
+abline(v = event_date, col = "#D55E00", lwd = 2, lty = 2)
+text(event_date, max(event_window$estimated_sales) * 0.95,
+     "Permit-to-purchase repeal\nAug. 28, 2007", pos = 4,
+     col = "#A23E00", cex = 0.9, xpd = NA)
+legend("topleft", c("Estimated monthly sales", "Policy effective date"),
+       col = c("#263746", "#D55E00"), lty = c(1, 2), pch = c(16, NA),
+       bty = "n", cex = 0.9)
+dev.off()
+
+# Print the main values for a reproducible run log.
+cat("\nTrend coefficient (estimated firearms/month):", coef(trend_fit)["t"], "\n")
+cat("December effect relative to January:", coef(trend_fit)["month12"], "\n")
+cat("Residual ACF at lags 1, 12, 24:",
+    paste(round(acf(r_train, plot = FALSE, lag.max = 24)$acf[c(2, 13, 25)], 3),
+          collapse = ", "), "\n\n")
+cat("Model comparison:\n")
+print(model_table, row.names = FALSE, digits = 6)
+cat("\n2015 forecast accuracy:\n")
+print(forecast_metrics, row.names = FALSE, digits = 7)
+cat("\nMissouri event-window summary:\n")
+print(missouri_summary, row.names = FALSE, digits = 7)
+```
